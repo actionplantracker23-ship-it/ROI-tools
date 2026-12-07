@@ -10,7 +10,7 @@ import { PLAN_STATUS_LABEL, type PlanStatus } from '../types';
 import { t as tr } from '../i18n';
 
 export default function Plans() {
-  const { ws, update, replaceAll, notify, setError } = useApp();
+  const { ws, update, replaceAll, notify, setError, cloud } = useApp();
   const navigate = useNavigate();
   const plans = [...ws.plans].sort((a, b) => b.year - a.year);
   const last = plans[0];
@@ -32,7 +32,7 @@ export default function Plans() {
     if (!file) return;
     try {
       const data = normalize(JSON.parse(await file.text()));
-      if (!confirm(tr("Remplacer toutes les données de ce navigateur par la sauvegarde ({0} plan(s)) ?", { 0: data.plans.length }))) return;
+      if (!confirm(cloud ? tr("Remplacer toutes les données partagées (Supabase) par la sauvegarde ({0} plan(s)) ?", { 0: data.plans.length }) : tr("Remplacer toutes les données de ce navigateur par la sauvegarde ({0} plan(s)) ?", { 0: data.plans.length }))) return;
       replaceAll(data);
       notify(tr("Sauvegarde restaurée."));
     } catch (e) { setError(tr("Restauration impossible : {0}", { 0: (e as Error).message })); }
@@ -42,6 +42,12 @@ export default function Plans() {
     <div className="space-y-5">
       <PageHeader eyebrow={tr("Plans annuels")} title={tr("Plans de travail")}
         subtitle={tr("Un plan par année. Chaque nouveau plan peut reprendre la structure du précédent (objectifs, KR, activités globales et pays, liens d’alignement, indicateurs) avec un suivi remis à zéro.")} />
+      {cloud && !ws.plans.length && cloud.role !== 'viewer' && (
+        <div className="rounded-2xl border border-brand-600 bg-brand-50 px-5 py-4 text-[16px]">
+          <p className="font-semibold text-brand-600">{tr("La base partagée est vide.")}</p>
+          <p className="mt-1">{tr("Pour y envoyer vos données : ouvrez votre fichier HTML local → Plus → Plans annuels → « Exporter la sauvegarde », puis ici « Restaurer une sauvegarde » (en bas de page). Vous pouvez aussi importer directement le fichier Excel (Plus → Import Excel).")}</p>
+        </div>
+      )}
 
       <Card title={tr("Créer un plan de travail")}>
         <div className="grid gap-3 sm:grid-cols-[120px,1fr,1fr]">
@@ -107,7 +113,7 @@ export default function Plans() {
       )}
 
       <Card title={tr("Sauvegarde")}>
-        <p className="mb-3 text-sm text-slate-600">{tr("Les données sont enregistrées automatiquement dans ce navigateur. Exportez régulièrement une sauvegarde (fichier JSON) pour la partager ou la conserver.")}</p>
+        <p className="mb-3 text-sm text-slate-600">{cloud ? tr("Les données sont enregistrées automatiquement sur Supabase et partagées avec l’équipe. Une sauvegarde JSON permet d’en garder une copie.") : tr("Les données sont enregistrées automatiquement dans ce navigateur. Exportez régulièrement une sauvegarde (fichier JSON) pour la partager ou la conserver.")}</p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => downloadJson(ws, `plan-de-travail-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`)}>{tr("Exporter la sauvegarde")}</Button>
           <label className="inline-flex min-h-[40px] cursor-pointer items-center rounded-md border border-[#c9ced4] bg-white px-3.5 text-[16px] hover:border-accent">

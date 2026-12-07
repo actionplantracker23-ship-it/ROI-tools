@@ -54,7 +54,7 @@ function MoreMenu({ active }: { active: (to: string) => boolean }) {
 }
 
 export default function Layout({ children }: { children: ReactNode }) {
-  const { ws, plan, update, quarter, setQuarter, notice, error, setError } = useApp();
+  const { ws, plan, update, quarter, setQuarter, notice, error, setError, cloud } = useApp();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const active = (to: string) => (to === '/' ? pathname === '/' : pathname.startsWith(to));
@@ -83,6 +83,15 @@ export default function Layout({ children }: { children: ReactNode }) {
           <select aria-label={tr("Trimestre")} value={quarter} onChange={(e) => setQuarter(Number(e.target.value) as Quarter)} className={sel}>
             {[1, 2, 3, 4].map((q) => <option key={q} value={q}>{tr("T")}{q}</option>)}
           </select>
+          {cloud && (
+            <div className="flex items-center gap-2 text-[14px] max-md:hidden">
+              <span title={cloud.email} className={`rounded-full px-2.5 py-0.5 ${cloud.status === 'error' ? 'bg-[#E30613]' : 'bg-white/15'}`}>
+                {cloud.status === 'saving' ? tr("Enregistrement…") : cloud.status === 'error' ? tr("Non enregistré") : tr("Enregistré ✓")}
+                {cloud.role === 'viewer' && ` · ${tr("lecture seule")}`}
+              </span>
+              <button onClick={cloud.signOut} className="text-white/80 underline-offset-2 hover:text-white hover:underline" title={cloud.email}>{tr("Déconnexion")}</button>
+            </div>
+          )}
         </div>
       </header>
 

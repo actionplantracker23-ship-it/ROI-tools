@@ -29,6 +29,22 @@ Chaque changement de statut ou d'avancement est historisé.
 **Échéances** : lues dans l'intitulé de chaque tâche (« By 31 March 2027 » → 31/03/2027, « By Q2 2027 » →
 30/06/2027, « By June 2027 » → 30/06/2027) ; à défaut, 31 décembre. Modifiables dans la fiche de la tâche.
 
+## Mode partagé (Supabase) et déploiement
+
+Sans configuration, l'application enregistre dans le navigateur. Avec Supabase, les données sont partagées
+par toute l'équipe, enregistrées automatiquement (seules les lignes modifiées sont envoyées) et mises à jour
+en temps réel chez les collègues.
+
+1. Schéma : `supabase/migrations/001_workplan.sql` (tables `records` et `members`, RLS, temps réel).
+2. Variables (build) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` (clé *publishable*) — voir `.env.example`.
+3. Comptes : le **premier compte créé devient administrateur** ; les suivants sont « En attente » jusqu'à ce
+   qu'un administrateur leur donne un rôle (Paramètres → Membres) : Lecteur, Éditeur ou Administrateur.
+4. Données : Plans annuels → « Restaurer une sauvegarde » (JSON exporté du mode local) ou Import Excel.
+
+Déploiement recommandé : **Vercel** (ou Netlify / Cloudflare Pages) — dépôt GitHub, dossier racine `workplan`,
+commande `npm run build`, dossier de sortie `dist`, variables ci-dessus. Puis dans Supabase → Authentication →
+URL Configuration : *Site URL* = l'adresse du site déployé.
+
 ## Import du fichier OKR (deux feuilles)
 
 * **Registre** (« OR register ») : `Ref | Global Key Result | Country / Team | Role | Country/Team Objective |

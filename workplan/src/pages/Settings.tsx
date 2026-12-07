@@ -1,5 +1,6 @@
 /** Paramètres : départements globaux et pays, trimestre en cours, seuils RAG, nom de l'utilisateur. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { supabase, type Role } from '../lib/cloud';
 import { useApp } from '../AppContext';
 import { Button, Card, Field, inputCls, PageHeader } from '../components/ui';
 import { addUnit, remove, upsert } from '../lib/ops';
@@ -7,7 +8,7 @@ import { emptyWorkspace, type Quarter, type UnitType } from '../types';
 import { t as tr } from '../i18n';
 
 export default function Settings() {
-  const { ws, update, replaceAll, notify } = useApp();
+  const { ws, update, replaceAll, notify, cloud } = useApp();
   const [name, setName] = useState('');
   const [type, setType] = useState<UnitType>('department');
   const s = ws.settings;
@@ -48,10 +49,43 @@ export default function Settings() {
           <Button variant="primary" disabled={!name.trim()} onClick={() => { update((w) => addUnit(w, name.trim(), type), tr("Ajouté.")); setName(''); }}>{tr("Ajouter")}</Button>
         </div>
       </Card>
-      <Card title={tr("Réinitialiser")}>
+      {cloud?.role === 'admin' && <Members />}
+      {!cloud && <Card title={tr("Réinitialiser")}>
         <p className="mb-2 text-sm text-slate-600">{tr("Efface tous les plans et le suivi de ce navigateur. Exportez d’abord une sauvegarde (Plans annuels).")}</p>
         <Button variant="danger" onClick={() => { if (confirm(tr("Effacer toutes les données de ce navigateur ?"))) { replaceAll(emptyWorkspace()); notify(tr("Données effacées.")); } }}>{tr("Tout effacer")}</Button>
-      </Card>
+      </Card>}
     </div>
+  );
+}
+
+const ROLE_LABEL: Record<Role, string> = { admin: 'Administrateur', editor: 'Éditeur', viewer: 'Lecteur', pending: 'En attente' };
+
+/** Comptes ayant accès aux données partagées (Supabase) et leur rôle. */
+function Members() {
+  const { notify, setError } = useApp();
+  const [list, setList] = useState<{ user_id: string; email: string; role: Role }[]>([]);
+  const load = async () => {
+    const { data, error } = await supabase!.from('members').select('user_id,email,role').order('created_at');
+    if (error) setError(error.message); else setList(data as typeof list);
+  };
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const setRole = async (user_id: string, role: Role) => {
+    const { error } = await supabase!.from('members').update({ role }).eq('user_id', user_id);
+    if (error) setError(error.message); else { notify(tr("Rôle mis à jour.")); void load(); }
+  };
+  return (
+    <Card title={tr("Membres")}>
+      <p className="mb-3 text-sm text-slate-600">{tr("Les nouveaux comptes sont « En attente » jusqu’à ce qu’un administrateur leur donne un rôle. Lecteur : consultation ; Éditeur : modification ; Administrateur : modification et gestion des membres.")}</p>
+      <ul className="divide-y divide-[#eef0f3]">
+        {list.map((m) => (
+          <li key={m.user_id} className="grid grid-cols-[1fr,200px] items-center gap-2 py-2">
+            <span className="truncate">{m.email}</span>
+            <select className={inputCls} value={m.role} onChange={(e) => void setRole(m.user_id, e.target.value as Role)} aria-label={tr("Rôle")}>
+              {(Object.keys(ROLE_LABEL) as Role[]).map((r) => <option key={r} value={r}>{tr(ROLE_LABEL[r])}</option>)}
+            </select>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

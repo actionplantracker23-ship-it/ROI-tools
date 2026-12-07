@@ -6,6 +6,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   base: './',
+  // le fichier HTML autonome reste en mode local (navigateur), même si .env.local configure Supabase
+  define: process.env.SINGLE ? { 'import.meta.env.VITE_SUPABASE_URL': '""', 'import.meta.env.VITE_SUPABASE_KEY': '""' } : {},
   build: process.env.SINGLE
     ? { outDir: 'dist-single/tmp', chunkSizeWarningLimit: 5000, rollupOptions: { output: { inlineDynamicImports: true } } }
     : {},
