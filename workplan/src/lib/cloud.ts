@@ -130,6 +130,7 @@ export async function pushDiff(upserts: Row[], deletes: Row[]) {
 export async function myRole(): Promise<Role | null> {
   const { data: u } = await supabase!.auth.getUser();
   if (!u.user) return null;
-  const { data } = await supabase!.from('members').select('role').eq('user_id', u.user.id).maybeSingle();
+  const { data, error } = await supabase!.from('members').select('role').eq('user_id', u.user.id).maybeSingle();
+  if (error) throw error; // une erreur d'accès ne doit pas passer pour « en attente »
   return (data?.role as Role) ?? 'pending';
 }
