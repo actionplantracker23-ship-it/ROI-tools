@@ -65,3 +65,7 @@ create trigger records_touch before update on public.records
   for each row execute function public.touch_record();
 
 alter publication supabase_realtime add table public.records;
+
+-- les nouveaux projets Supabase n'exposent plus automatiquement les tables à l'API : droits explicites (RLS filtre ensuite)
+grant select, update, delete on public.members to authenticated;
+grant select, insert, update, delete on public.records to authenticated;
