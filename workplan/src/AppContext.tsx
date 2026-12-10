@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { setLang } from './i18n';
 import { computePlan, type PlanView } from './lib/calc';
 import { loadWorkspace, saveWorkspace, STORAGE_KEY } from './lib/storage';
-import { applyRemote, pushDiff, savePrefs, supabase, type Role, type Row, type Snapshot } from './lib/cloud';
+import { applyRemote, canWrite, changedRows, fetchAll, fromRows, loadPrefs, pushDiff, savePrefs, supabase, type Role, type Row, type Snapshot } from './lib/cloud';
 import { t as tr } from './i18n';
 import { EMPTY_FILTER, type TaskFilter } from './lib/wbs';
 import type { Plan, Quarter, Unit, Workspace } from './types';
@@ -28,8 +28,8 @@ interface Ctx {
   cloud: CloudInfo | null;
 }
 
-export interface CloudSession { email: string; role: Role; snapshot: Snapshot; signOut: () => void }
-export interface CloudInfo extends Omit<CloudSession, 'snapshot'> { status: 'saved' | 'saving' | 'error' }
+export interface CloudSession { email: string; role: Role; units: string[]; snapshot: Snapshot; signOut: () => void }
+export interface CloudInfo extends Omit<CloudSession, 'snapshot'> { status: 'saved' | 'saving' | 'error'; unitNames: string }
 
 const C = createContext<Ctx | null>(null);
 
@@ -50,7 +50,18 @@ export function AppProvider({ children, initial, session }: { children: ReactNod
     if (!session) return;
     savePrefs(ws);
     const id = window.setTimeout(() => {
-      const { upserts, deletes } = session.snapshot.diff(ws);
+      let { upserts, deletes } = session.snapshot.diff(ws);
+      if (session.role !== 'admin' && !(session.role === 'editor' && !session.units.length)) {
+        // droits limités : on n'envoie que ce que le compte peut modifier (le reste ne serait que refusé)
+        const me = { role: session.role, units: session.units };
+        upserts.filter((r) => !canWrite(me, ws, r)).forEach((r) => session.snapshot.set(r));
+        // une suppression se juge sur l'état d'avant (la tâche supprimée porte encore son pays)
+        const gone = (c: string) => deletes.filter((r) => r.collection === c).map((r) => r.data);
+        const before = { ...ws, activities: [...ws.activities, ...gone('activities')], indicators: [...ws.indicators, ...gone('indicators')] };
+        deletes.filter((r) => !canWrite(me, before, r)).forEach((r) => session.snapshot.delete(r));
+        upserts = upserts.filter((r) => canWrite(me, ws, r));
+        deletes = deletes.filter((r) => canWrite(me, before, r));
+      }
       if (!upserts.length && !deletes.length) return;
       setStatus('saving');
       pushing.current = pushing.current.then(async () => {
@@ -61,7 +72,11 @@ export function AppProvider({ children, initial, session }: { children: ReactNod
           setStatus('saved');
         } catch (e: any) {
           setStatus('error');
-          setError(tr("Enregistrement sur Supabase impossible : {0}", { 0: e?.message ?? String(e) }));
+          if (e?.code === '42501') {
+            // refus des règles d'accès : on revient à l'état du serveur
+            setError(tr("Modification refusée : vos droits ne permettent pas de modifier cet élément."));
+            try { const rows = await fetchAll(); session.snapshot.reset(rows); setWs(fromRows(rows, loadPrefs())); setStatus('saved'); } catch { /* garde l'erreur */ }
+          } else setError(tr("Enregistrement sur Supabase impossible : {0}", { 0: e?.message ?? String(e) }));
         }
       });
     }, 400);
@@ -103,17 +118,34 @@ export function AppProvider({ children, initial, session }: { children: ReactNod
     setNotice(m);
     window.setTimeout(() => setNotice((n) => (n === m ? null : n)), 3000);
   }, []);
-  const readOnly = session?.role === 'viewer';
+  const wsRef = useRef(ws);
+  wsRef.current = ws;
+  const unitNames = useMemo(() => (session?.units ?? []).map((id) => ws.units.find((u) => u.id === id)?.name ?? id).join(', '), [session, ws.units]);
   const update = useCallback((fn: (w: Workspace) => Workspace, message?: string) => {
-    if (readOnly) {
-      // lecteur : seules la langue et le plan affiché (préférences personnelles) peuvent changer
-      setWs((w) => { const n = fn(w); return { ...w, currentPlanId: n.currentPlanId, settings: { ...w.settings, lang: n.settings.lang, userName: n.settings.userName } }; });
+    if (session && session.role !== 'admin' && !(session.role === 'editor' && !session.units.length)) {
+      // droits limités : on vérifie avant d'appliquer (même règle que la base)
+      const prev = wsRef.current;
+      const next = fn(prev);
+      const { changed, removed } = changedRows(prev, next);
+      const me = { role: session.role, units: session.units };
+      const ok = changed.every((r) => canWrite(me, next, r)) && removed.every((r) => canWrite(me, prev, r));
+      const prefsOnly = { ...prev, currentPlanId: next.currentPlanId, settings: { ...prev.settings, lang: next.settings.lang, userName: next.settings.userName } };
+      if (!ok) {
+        setWs(prefsOnly);
+        if (changed.length || removed.length) setError(session.role === 'viewer'
+          ? tr("Accès en lecture seule : modification non enregistrée.")
+          : tr("Vous pouvez modifier uniquement les tâches de : {0}.", { 0: unitNames }));
+        return;
+      }
+      wsRef.current = next;
+      setWs(next);
+      if (message) notify(message);
       return;
     }
     dirty.current = true;
     setWs((w) => fn(w));
     if (message) notify(message);
-  }, [notify, readOnly]);
+  }, [notify, session, unitNames]);
 
   // langue de l'interface : fixée avant le rendu des pages (voir i18n.ts)
   setLang(ws.settings.lang ?? 'fr');
@@ -126,7 +158,7 @@ export function AppProvider({ children, initial, session }: { children: ReactNod
     <C.Provider value={{
       ws, update, replaceAll: (w) => { dirty.current = true; setWs(w); setQuarter(w.settings.currentQuarter); }, plan, view, quarter, setQuarter,
       unit: (id) => units.get(id), filter, setFilter, notice, notify, error, setError,
-      cloud: session ? { email: session.email, role: session.role, signOut: session.signOut, status } : null,
+      cloud: session ? { email: session.email, role: session.role, units: session.units, unitNames, signOut: session.signOut, status } : null,
     }}>
       {children}
     </C.Provider>

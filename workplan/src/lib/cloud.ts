@@ -82,7 +82,7 @@ export class Snapshot {
       upserts.push(r);
     }
     const deletes: Row[] = [];
-    for (const k of this.m.keys()) if (!seen.has(k)) { const i = k.indexOf('/'); deletes.push({ collection: k.slice(0, i), id: k.slice(i + 1), data: null }); }
+    for (const [k, v] of this.m) if (!seen.has(k)) { const i = k.indexOf('/'); deletes.push({ collection: k.slice(0, i), id: k.slice(i + 1), data: v.ref }); }
     return { upserts, deletes };
   }
 }
@@ -112,14 +112,23 @@ export async function fetchAll(): Promise<Row[]> {
   }
 }
 
+/** Envoi dans l'ordre des dépendances : une tâche avant son historique, ses risques et indicateurs ; suppressions dans l'ordre inverse. */
 export async function pushDiff(upserts: Row[], deletes: Row[]) {
-  for (let i = 0; i < upserts.length; i += 500) {
-    const { error } = await supabase!.from('records').upsert(upserts.slice(i, i + 500).map(({ collection, id, data }) => ({ collection, id, data })));
-    if (error) throw error;
+  const order = ['settings', ...COLLECTIONS];
+  const rank = (c: string) => order.indexOf(c);
+  const byColl = (rows: Row[]) => {
+    const m = new Map<string, Row[]>();
+    rows.forEach((r) => m.set(r.collection, [...(m.get(r.collection) ?? []), r]));
+    return [...m.entries()];
+  };
+  for (const [, rows] of byColl(upserts).sort((a, b) => rank(a[0]) - rank(b[0]))) {
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await supabase!.from('records').upsert(rows.slice(i, i + 500).map(({ collection, id, data }) => ({ collection, id, data })));
+      if (error) throw error;
+    }
   }
-  const byColl = new Map<string, string[]>();
-  deletes.forEach((d) => byColl.set(d.collection, [...(byColl.get(d.collection) ?? []), d.id]));
-  for (const [collection, ids] of byColl) {
+  for (const [collection, rows] of byColl(deletes).sort((a, b) => rank(b[0]) - rank(a[0]))) {
+    const ids = rows.map((r) => r.id);
     for (let i = 0; i < ids.length; i += 200) {
       const { error } = await supabase!.from('records').delete().eq('collection', collection).in('id', ids.slice(i, i + 200));
       if (error) throw error;
@@ -127,10 +136,62 @@ export async function pushDiff(upserts: Row[], deletes: Row[]) {
   }
 }
 
-export async function myRole(): Promise<Role | null> {
+export interface Me { role: Role; units: string[] }
+export async function myRole(): Promise<Me | null> {
   const { data: u } = await supabase!.auth.getUser();
   if (!u.user) return null;
-  const { data, error } = await supabase!.from('members').select('role').eq('user_id', u.user.id).maybeSingle();
+  const { data, error } = await supabase!.from('members').select('role,units').eq('user_id', u.user.id).maybeSingle();
   if (error) throw error; // une erreur d'accès ne doit pas passer pour « en attente »
-  return (data?.role as Role) ?? 'pending';
+  return { role: (data?.role as Role) ?? 'pending', units: (data?.units as string[]) ?? [] };
+}
+
+// ---- droits par département / pays (même règle que private.can_write côté base) ----
+
+/** Unité (département ou pays) d'un élément ; null = élément commun (plan, objectif, KR, paramètres…). */
+export function unitOfRow(ws: Workspace, r: Row): string | null {
+  const actUnit = (id: string | null | undefined) => ws.activities.find((a) => a.id === id)?.unitId ?? null;
+  const d = r.data ?? {};
+  switch (r.collection) {
+    case 'activities': return d.unitId ?? null;
+    case 'activityUpdates': case 'issues': return actUnit(d.activityId);
+    case 'indicators': return d.targetType === 'activity' ? actUnit(d.targetId) : null;
+    case 'indicatorValues': {
+      const ind = ws.indicators.find((x) => x.id === d.indicatorId);
+      return ind?.targetType === 'activity' ? actUnit(ind.targetId) : null;
+    }
+    default: return null;
+  }
+}
+
+export function canWrite(me: Me, ws: Workspace, r: Row): boolean {
+  if (me.role === 'admin') return true;
+  if (me.role !== 'editor') return false;
+  if (!me.units.length) return true;
+  const u = unitOfRow(ws, r);
+  return !!u && me.units.includes(u);
+}
+
+/** Éléments modifiés entre deux états (ajouts / modifications vus dans next, suppressions vues dans prev). */
+export function changedRows(prev: Workspace, next: Workspace): { changed: Row[]; removed: Row[] } {
+  const before = new Map(toRows(prev).map((r) => [key(r), r]));
+  const changed: Row[] = [];
+  for (const r of toRows(next)) {
+    const b = before.get(key(r));
+    before.delete(key(r));
+    if (!b || (b.data !== r.data && canon(b.data) !== canon(r.data))) changed.push(r);
+  }
+  return { changed, removed: [...before.values()] };
+}
+
+// ---- comptes (fonction serveur admin-users : la clé de service ne quitte pas Supabase) ----
+
+export interface Member { user_id: string; email: string; name: string; role: Role; units: string[] }
+export async function adminUsers(body: Record<string, unknown>): Promise<void> {
+  const { data, error } = await supabase!.functions.invoke('admin-users', { body });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await (error as any).context.json()).error ?? msg; } catch { /* message par défaut */ }
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
 }

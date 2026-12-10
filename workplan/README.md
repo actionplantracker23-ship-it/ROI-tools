@@ -39,6 +39,9 @@ en temps réel chez les collègues.
 2. Variables (build) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` (clé *publishable*) — voir `.env.example`.
 3. Comptes : le **premier compte créé devient administrateur** ; les suivants sont « En attente » jusqu'à ce
    qu'un administrateur leur donne un rôle (Paramètres → Membres) : Lecteur, Éditeur ou Administrateur.
+   Un administrateur peut aussi créer les comptes lui-même (Paramètres → Créer un compte, mot de passe provisoire,
+   fonction serveur `supabase/functions/admin-users`) et limiter un éditeur à des départements / pays : il ne modifie
+   alors que leurs tâches, indicateurs et risques (règle appliquée par la base, `private.can_write`).
 4. Données : Plans annuels → « Restaurer une sauvegarde » (JSON exporté du mode local) ou Import Excel.
 
 Déploiement recommandé : **Vercel** (ou Netlify / Cloudflare Pages) — dépôt GitHub, dossier racine `workplan`,

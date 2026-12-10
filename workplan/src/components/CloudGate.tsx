@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { AppProvider, type CloudSession } from '../AppContext';
-import { cloudEnabled, fetchAll, fromRows, loadPrefs, myRole, Snapshot, supabase, type Role } from '../lib/cloud';
+import { cloudEnabled, fetchAll, fromRows, loadPrefs, myRole, Snapshot, supabase, type Me } from '../lib/cloud';
 import { getLang, setLang, t as tr } from '../i18n';
 import type { Workspace } from '../types';
 import { Button, Field, inputCls } from './ui';
@@ -13,8 +13,8 @@ type State =
   | { kind: 'checking' }
   | { kind: 'signedOut' }
   | { kind: 'pending'; email: string }
-  | { kind: 'loading'; email: string; role: Role }
-  | { kind: 'ready'; email: string; role: Role; ws: Workspace; snapshot: Snapshot }
+  | { kind: 'loading'; email: string; me: Me }
+  | { kind: 'ready'; email: string; me: Me; ws: Workspace; snapshot: Snapshot }
   | { kind: 'error'; message: string };
 
 export default function CloudGate({ children }: { children: ReactNode }) {
@@ -31,14 +31,14 @@ function Gate({ children }: { children: ReactNode }) {
       const { data } = await supabase!.auth.getSession();
       const email = data.session?.user.email ?? '';
       if (!data.session) return setSt({ kind: 'signedOut' });
-      const role = await myRole();
-      if (!role || role === 'pending') return setSt({ kind: 'pending', email });
-      setSt({ kind: 'loading', email, role });
+      const me = await myRole();
+      if (!me || me.role === 'pending') return setSt({ kind: 'pending', email });
+      setSt({ kind: 'loading', email, me });
       const rows = await fetchAll();
       const ws = fromRows(rows, loadPrefs());
       const snapshot = new Snapshot();
       snapshot.reset(rows);
-      setSt({ kind: 'ready', email, role, ws, snapshot });
+      setSt({ kind: 'ready', email, me, ws, snapshot });
     } catch (e: any) {
       setSt({ kind: 'error', message: e?.message ?? String(e) });
     }
@@ -54,7 +54,7 @@ function Gate({ children }: { children: ReactNode }) {
 
   const signOut = () => { void supabase!.auth.signOut(); };
   const session = useMemo<CloudSession | undefined>(
-    () => (st.kind === 'ready' ? { email: st.email, role: st.role, snapshot: st.snapshot, signOut } : undefined),
+    () => (st.kind === 'ready' ? { email: st.email, role: st.me.role, units: st.me.units, snapshot: st.snapshot, signOut } : undefined),
     [st], // eslint-disable-line react-hooks/exhaustive-deps
   );
 

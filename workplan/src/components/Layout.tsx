@@ -88,6 +88,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               <span title={cloud.email} className={`rounded-full px-2.5 py-0.5 ${cloud.status === 'error' ? 'bg-[#E30613]' : 'bg-white/15'}`}>
                 {cloud.status === 'saving' ? tr("Enregistrement…") : cloud.status === 'error' ? tr("Non enregistré") : tr("Enregistré ✓")}
                 {cloud.role === 'viewer' && ` · ${tr("lecture seule")}`}
+                {cloud.role === 'editor' && cloud.units.length > 0 && ` · ${cloud.unitNames}`}
               </span>
               <button onClick={cloud.signOut} className="text-white/80 underline-offset-2 hover:text-white hover:underline" title={cloud.email}>{tr("Déconnexion")}</button>
             </div>
